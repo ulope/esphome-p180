@@ -56,8 +56,9 @@ Everything else — the register offsets, and what evidence backs each one — i
 ## Requirements
 
 - An ESP32 within Bluetooth range of the station
-- **ESPHome 2025.7.0 or newer**, for the `devices:` sub-device support used
-  below — see [Sub-device vs. flat node](#sub-device-vs-flat-node) to run on
+- **ESPHome 2026.11.0 or newer** for the config as written below, which uses a
+  sub-device with `relation: via`. The component itself builds on 2025.7.0 and
+  later — see [Sub-device vs. flat node](#sub-device-vs-flat-node) to run on
   older versions
 - The station's BLE MAC address — either from the official app or any BLE scanner app (look for a device named `AFERIY`, `FOSSIBOT` or `POWER`).
 
@@ -71,12 +72,14 @@ esphome:
   # This names the ESP32 itself: its hostname and OTA identity, not the battery.
   name: esp32-ble-gateway
   friendly_name: ESP32 BLE Gateway
-  min_version: 2025.7.0
+  min_version: 2026.11.0
   # The battery is a sub-device, so its entities group under "AFERIY P180" in
   # Home Assistant instead of taking over the whole node.
   devices:
     - id: p180_device
       name: "AFERIY P180"
+      # A separate physical device reached through this node, not part of it.
+      relation: via
 
 esp32:
   board: esp32dev
@@ -276,9 +279,18 @@ another BLE client, a second power station — each as its own sub-device, witho
 one of them claiming the node's identity. Each sub-device also accepts
 `area_id:`.
 
-Sub-devices need **ESPHome 2025.7.0+**, which is what `min_version:` pins. On
-older versions `devices:` is not a valid key and the config is rejected — drop
-the `devices:` block and every `device_id:` line for a flat node.
+Since **ESPHome 2026.11.0** every sub-device needs a `relation:`. The battery is
+`via`: a separate physical device reached through the ESP32. (`child` is for a
+logical part of the node itself.) Without it 2026.11 rejects the config with
+`'relation' is a required option for [devices]`.
+
+Older versions do not know the key, so pin `min_version:` to match what you run:
+
+| ESPHome | What to change |
+|---|---|
+| 2026.11.0 and newer | nothing — the example as written |
+| 2025.7.0 – 2026.10.x | drop the `relation:` line, set `min_version: 2025.7.0` |
+| older | drop the `devices:` block and every `device_id:` line for a flat node |
 
 **Migrating an existing install:** adding `device_id:` re-parents entities onto
 the sub-device. Entity IDs are preserved, but anything referencing the *device*

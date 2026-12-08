@@ -411,7 +411,12 @@ void P180Component::publish_(RegSource source) {
       // Publish the number rather than clamping or skipping: a value outside
       // the known set means the station has a mode we have not mapped, and
       // that should be visible instead of silently reading as a known one.
-      entry.sensor->publish_state(str_sprintf("Unknown (%u)", static_cast<unsigned>(value)));
+      // A stack buffer rather than str_sprintf(): since ESPHome 2026.11,
+      // core/helpers.h no longer pulls in alloc_helpers.h where it lives, and
+      // upstream steers away from it because it allocates on every call.
+      char buf[24];
+      snprintf(buf, sizeof(buf), "Unknown (%u)", static_cast<unsigned>(value));
+      entry.sensor->publish_state(buf);
     }
   }
 
