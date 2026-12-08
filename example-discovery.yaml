@@ -8,16 +8,19 @@
 #
 # The ESP32 is its own device here; the battery is registered as a sub-device so
 # its entities group under "AFERIY P180" in Home Assistant rather than taking
-# over the whole node. Requires ESPHome 2025.7.0 or newer.
+# over the whole node. Requires ESPHome 2026.11.0 or newer as written; on
+# 2025.7.0 - 2026.10.x drop the `relation:` line and lower min_version.
 
 esphome:
   # The ESP32 itself - this is the hostname and OTA identity, not the battery.
   name: esp32-ble-gateway
   friendly_name: ESP32 BLE Gateway
-  min_version: 2025.7.0
+  min_version: 2026.11.0
   devices:
     - id: p180_device
       name: "AFERIY P180"
+      # A separate physical device reached through this node, not part of it.
+      relation: via
 
 esp32:
   board: esp32dev
