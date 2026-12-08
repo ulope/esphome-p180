@@ -5,7 +5,7 @@ from esphome.components import ble_client
 
 CODEOWNERS = ["@you"]
 DEPENDENCIES = ["ble_client"]
-AUTO_LOAD = ["sensor", "binary_sensor", "button"]
+AUTO_LOAD = ["sensor", "binary_sensor", "text_sensor", "button"]
 MULTI_CONF = True
 
 p180_ns = cg.esphome_ns.namespace("p180")
