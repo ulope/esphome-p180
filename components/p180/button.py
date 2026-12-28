@@ -12,7 +12,7 @@ P180ButtonAction = p180_ns.enum("P180ButtonAction")
 
 CONF_ACTION = "action"
 
-# Every action is a read. This component never issues Modbus writes (0x06).
+# Every discovery action is a read, even when H27 control is enabled.
 ACTIONS = {
     # Request and dump the live status table (0x04).
     "dump_input": P180ButtonAction.P180_BUTTON_DUMP_INPUT,

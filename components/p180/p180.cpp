@@ -30,7 +30,11 @@ void P180Component::dump_config() {
   ESP_LOGCONFIG(TAG, "  Register-bound sensors: %u", static_cast<unsigned>(this->register_sensors_.size()));
   ESP_LOGCONFIG(TAG, "  Register-bound binary sensors: %u",
                 static_cast<unsigned>(this->register_bit_sensors_.size()));
-  ESP_LOGCONFIG(TAG, "  Read-only: this component never issues Modbus writes (0x06)");
+#ifdef USE_P180_H27
+  ESP_LOGCONFIG(TAG, "  H27 writes enabled: %s", YESNO(this->allow_h27_));
+#else
+  ESP_LOGCONFIG(TAG, "  Read-only");
+#endif
 }
 
 const char *P180Component::source_name_(RegSource source) {
@@ -43,6 +47,10 @@ bool P180Component::ready_() {
 
 void P180Component::loop() {
   if (!this->ready_()) {
+#ifdef USE_P180_H27
+    this->have_status_ = false;
+    this->limit_.lost();
+#endif
     return;
   }
   const uint32_t now = millis();
@@ -54,6 +62,33 @@ void P180Component::loop() {
              static_cast<unsigned>(this->rx_buf_.size()), static_cast<unsigned>(P180_FRAME_TIMEOUT_MS));
     this->rx_buf_.clear();
   }
+
+#ifdef USE_P180_H27
+  if (this->allow_h27_) {
+    if (!this->have_status_ || now - this->last_status_ > 10000 || !this->write_handle_) {
+      this->have_status_ = false;
+      this->limit_.lost();
+    } else {
+      const bool available = this->rx_buf_.empty() && now - this->last_request_ >= 500 && now - this->last_rx_ >= 250;
+      const auto action = this->limit_.next(now, available);
+      if (action == ChargeLimit::READ) {
+        this->last_settings_poll_ = now;
+        this->send_read_request_(P180_FUNC_READ_HOLDING, 0, P180_HOLDING_REG_COUNT);
+        return;
+      }
+      if (action == ChargeLimit::WRITE) {
+        uint8_t cmd[9]{};
+        this->last_request_ = now;
+        if (!this->limit_.encode(cmd, now, crc16_modbus_) ||
+            esp_ble_gattc_write_char(this->parent_->get_gattc_if(), this->conn_id_, this->write_handle_, sizeof(cmd),
+                                     cmd, ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE) != ESP_OK)
+          this->limit_.lost();
+        return;
+      }
+      if (this->limit_.busy()) return;
+    }
+  }
+#endif
 
   // One request at a time - the station answers serially.
   if (now - this->last_request_ < P180_MIN_REQUEST_GAP_MS) {
@@ -146,6 +181,10 @@ void P180Component::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_
       this->service_ready_ = false;
       this->write_handle_ = 0;
       this->notify_handle_ = 0;
+#ifdef USE_P180_H27
+      this->have_status_ = false;
+      this->limit_.lost();
+#endif
       this->rx_buf_.clear();
       // Values across a reconnect aren't a meaningful "change" - start fresh.
       this->have_baseline_[REG_SOURCE_INPUT] = false;
@@ -306,6 +345,16 @@ void P180Component::handle_frame_(const uint8_t *frame, uint16_t len, uint8_t fu
   }
 
   this->store_and_diff_(source, frame, count);
+#ifdef USE_P180_H27
+  if (this->allow_h27_ && frame[2] == 0 && frame[3] == 0) {
+    if (source == REG_SOURCE_INPUT && count == P180_INPUT_REG_COUNT) {
+      this->last_status_ = millis();
+      this->have_status_ = true;
+    } else if (source == REG_SOURCE_HOLDING && count == P180_HOLDING_REG_COUNT) {
+      this->limit_.receive(this->regs_[source][27], millis());
+    }
+  }
+#endif
 
   if (this->debug_dump_ || this->dump_pending_[source]) {
     this->dump_pending_[source] = false;

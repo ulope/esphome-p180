@@ -4,7 +4,7 @@
 # ESPHome log - no recompile needed per register. See the "Discovery workflow"
 # section of REGISTERS.md for the experiment matrix.
 #
-# This config is read-only. The component never issues Modbus writes.
+# This config is read-only. It does not enable H27 control.
 #
 # The ESP32 is its own device here; the battery is registered as a sub-device so
 # its entities group under "AFERIY P180" in Home Assistant rather than taking
@@ -376,7 +376,7 @@ sensor:
       # so plausibly a per-cell or per-module array.
       #
       # WARNING: holding 68 is the register that permanently bricks the station
-      # when written 0. Reading it is fine; this component never writes.
+      # when written 0. Reading it is fine; this example never writes.
       - register: 68
         source: holding
         name: "Holding 68 (per-module array?)"

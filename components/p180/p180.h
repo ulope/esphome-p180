@@ -1,6 +1,10 @@
 #pragma once
 
 #include "esphome/core/component.h"
+#ifdef USE_P180_H27
+#include "charge_limit.h"
+#include "esphome/core/hal.h"
+#endif
 #include "esphome/core/helpers.h"
 #include "esphome/components/ble_client/ble_client.h"
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
@@ -27,9 +31,8 @@ static const uint16_t P180_SERVICE_UUID_16 = 0xa002;      // 0000a002-0000-1000-
 static const uint16_t P180_WRITE_CHAR_UUID_16 = 0xc304;   // client -> device
 static const uint16_t P180_NOTIFY_CHAR_UUID_16 = 0xc305;  // device -> client
 
-// The station is a Modbus slave at address 0x11. This component is deliberately
-// READ-ONLY: it only ever issues 0x03/0x04 reads. Function 0x06 (write) is not
-// implemented on purpose - the closely related Sydpower reverse-engineering work
+// Read-only by default. Only H27 can be explicitly enabled for writing.
+// The closely related Sydpower reverse-engineering work
 // (olofd/kraftverk) documents holding register 68 as permanently bricking the
 // station when written 0, and registers 25/26 as toggling on *any* write
 // regardless of the value sent. Don't add writes casually.
@@ -114,6 +117,17 @@ struct RegisterTextSensor {
 
 class P180Component : public esphome::ble_client::BLEClientNode, public Component {
  public:
+#ifdef USE_P180_H27
+  void enable_h27() { this->allow_h27_ = true; }
+  float proposed_limit() const { return this->limit_.selected(); }
+  std::string limit_status() const { return this->limit_.status(); }
+  void stage_limit(float value) {
+    if (this->allow_h27_) this->limit_.stage(value, millis());
+  }
+  void confirm_limit() {
+    if (this->allow_h27_) this->limit_.confirm(millis());
+  }
+#endif
   void setup() override;
   void loop() override;
   void dump_config() override;
@@ -157,7 +171,7 @@ class P180Component : public esphome::ble_client::BLEClientNode, public Componen
   void set_grid_power_binary_sensor(binary_sensor::BinarySensor *s) { this->grid_power_binary_sensor_ = s; }
 
 
-  // --- Probe actions (all reads - no 0x06 writes anywhere) ---------------
+  // --- Probe actions (read-only probes) ---------------
   void dump_input_registers();
   void dump_holding_registers();
   void reset_baseline();
@@ -180,6 +194,12 @@ class P180Component : public esphome::ble_client::BLEClientNode, public Componen
   uint32_t last_settings_poll_{0};
   uint32_t last_request_{0};
   uint32_t last_rx_{0};
+#ifdef USE_P180_H27
+  ChargeLimit limit_;
+  bool allow_h27_{false};
+  bool have_status_{false};
+  uint32_t last_status_{0};
+#endif
   bool service_ready_{false};
   uint16_t write_handle_{0};
   uint16_t notify_handle_{0};
