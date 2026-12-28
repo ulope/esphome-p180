@@ -4,9 +4,8 @@ Monitor an **AFERIY P180 / P180 Pro** power station over Bluetooth from
 ESPHome and Home Assistant — battery level, input and output power, runtime
 estimates, which outputs are on, and the station's own settings.
 
-The component is **read-only**. It issues Modbus function `0x04` (live status)
-and `0x03` (settings) reads and never writes — see
-[Why there are no writes](#why-there-are-no-writes).
+The component is **read-only by default**. The only optional write is the
+[AC charge ceiling](#optional-ac-charge-ceiling) on supported P180 V1 units.
 
 > **Register map and reverse-engineering notes** live in
 > **[REGISTERS.md](REGISTERS.md)**: what each register means, how much evidence
@@ -304,6 +303,7 @@ Changing `name:` also changes the hostname — update your DNS/OTA target.
 | Option | Default | Meaning |
 |---|---|---|
 | `ble_client_id` | *required* | The `ble_client:` to talk over |
+| `allow_h27_write` | `false` | Enable confirmed AC charge ceiling changes on this station |
 | `polling_interval` | `5s` | How often to read the status table (`0x04`) |
 | `settings_interval` | `60s` | How often to read the settings table (`0x03`). `0s` disables |
 | `log_changes` | `false` | Log registers that changed since the previous frame |
@@ -400,18 +400,66 @@ what [`example-discovery.yaml`](example-discovery.yaml) does.
 Every entity on every platform also accepts the standard ESPHome `device_id:`,
 used above to attach it to the battery sub-device.
 
-## Why there are no writes
+## Optional AC charge ceiling
 
-Function `0x06` (write) is deliberately not implemented. The upstream P280
+The default configuration only reads registers. On P180 V1 hardware with
+the documented H27 mapping, you can explicitly opt in to a single setting.
+Check compatibility first. Other models and protocol versions are unverified.
+
+Add `allow_h27_write: true` to the existing `p180:` block and merge the
+following entities into your configuration. Keep the default polling
+intervals (5 s for live data, 60 s for settings). Wait for a live frame
+and the first settings read. Use the existing `ac_charge_limit` sensor
+for the actual value.
+
+```yaml
+number:
+  - platform: template
+    name: "Proposed AC limit"
+    min_value: 60
+    max_value: 100
+    step: 1
+    mode: box
+    unit_of_measurement: "%"
+    update_interval: 1s
+    lambda: return id(p180_main).proposed_limit();
+    set_action:
+      - lambda: id(p180_main).stage_limit(x);
+
+button:
+  - platform: template
+    name: "Confirm AC limit"
+    on_press:
+      - lambda: id(p180_main).confirm_limit();
+
+text_sensor:
+  - platform: template
+    name: "AC limit result"
+    update_interval: 1s
+    lambda: return id(p180_main).limit_status();
+```
+
+A proposal expires after 60 seconds. Confirmation requests a new settings
+table. A changed baseline cancels the command. The only possible write is
+one word at H27, 600–1000 in multiples of ten. A separate read after 1.5 s
+checks the result. A missing reply leaves the result unknown. Check the
+sensor before trying again. There is no automatic write retry or restore.
+The action requires live data within 10 s and settings within 75 s.
+
+Run `c++ -std=c++17 tests/charge_limit.cpp -o /tmp/p180-limit && /tmp/p180-limit`
+to exercise the transaction without BLE.
+
+## Why writes are restricted
+
+The upstream P280
 reverse-engineering work documents two hazards on the settings table:
 
 - **Holding register 68 permanently bricks the station when written `0`.** The
   vendor app omits the value entirely, which independently corroborates it.
 - **Registers 25/26 toggle on *any* write**, regardless of the value sent.
 
-Adding control is not hard — same framing, different function code — but it
-should be a deliberate, opt-in change with a hard (register, value) whitelist,
-not something that arrives by accident.
+The encoder hardcodes H27 and the word count. There is no general register
+write action. Without an explicit opt-in, the write path is compiled out.
 
 ## Troubleshooting
 
@@ -472,8 +520,7 @@ discarded — but worth a look at `VERBOSE`.
   offline diffing (`tools/regdiff.py`)
 - ⬜ Per-port USB watts, temperatures, fan state — no register found for these
   yet; see [REGISTERS.md](REGISTERS.md)
-- ❌ Output control and settings writes — deliberately omitted, see
-  [Why there are no writes](#why-there-are-no-writes)
+- ❌ Output control and arbitrary writes — see [Why writes are restricted](#why-writes-are-restricted)
 
 ## Credits
 
