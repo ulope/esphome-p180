@@ -42,6 +42,7 @@ bool P180Component::ready_() {
 }
 
 void P180Component::loop() {
+  this->health_.tick(millis());
   if (!this->ready_()) {
     return;
   }
@@ -50,6 +51,7 @@ void P180Component::loop() {
   // Drop a partially assembled frame that never completed, so it can't corrupt
   // the next one.
   if (!this->rx_buf_.empty() && now - this->last_rx_ > P180_FRAME_TIMEOUT_MS) {
+    ++this->health_.incomplete;
     ESP_LOGW(TAG, "Discarding %u-byte partial frame (no continuation within %ums)",
              static_cast<unsigned>(this->rx_buf_.size()), static_cast<unsigned>(P180_FRAME_TIMEOUT_MS));
     this->rx_buf_.clear();
@@ -143,6 +145,8 @@ void P180Component::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_
     }
 
     case ESP_GATTC_DISCONNECT_EVT: {
+      if (!this->rx_buf_.empty()) ++this->health_.incomplete;
+      this->health_.disconnect();
       this->service_ready_ = false;
       this->write_handle_ = 0;
       this->notify_handle_ = 0;
@@ -177,6 +181,7 @@ void P180Component::send_read_request_(uint8_t func, uint16_t start, uint16_t co
   cmd[7] = crc & 0xFF;
 
   this->last_request_ = millis();
+  if (func == P180_FUNC_READ_INPUT) this->health_.poll(this->last_request_);
   esp_ble_gattc_write_char(this->parent_->get_gattc_if(), this->conn_id_, this->write_handle_, sizeof(cmd), cmd,
                             ESP_GATT_WRITE_TYPE_NO_RSP, ESP_GATT_AUTH_REQ_NONE);
 }
@@ -202,6 +207,7 @@ void P180Component::on_notify_(const uint8_t *data, uint16_t len) {
   }
   const uint32_t now = millis();
   if (!this->rx_buf_.empty() && now - this->last_rx_ > P180_FRAME_TIMEOUT_MS) {
+    ++this->health_.incomplete;
     this->rx_buf_.clear();
   }
   this->last_rx_ = now;
@@ -284,10 +290,16 @@ void P180Component::handle_frame_(const uint8_t *frame, uint16_t len, uint8_t fu
   const uint16_t crc_calc = crc16_modbus_(frame, len - P180_CRC_LEN);
   const uint16_t crc_recv = (static_cast<uint16_t>(frame[len - 2]) << 8) | frame[len - 1];
   if (crc_calc != crc_recv) {
+    ++this->health_.crc_errors;
     ESP_LOGW(TAG, "CRC mismatch on %u-byte frame (calc=%04X recv=%04X), discarding", static_cast<unsigned>(len),
              static_cast<unsigned>(crc_calc), static_cast<unsigned>(crc_recv));
     return;
   }
+
+  // Only a complete, zero-based live table refreshes the diagnostic clock.
+  // Leave register discovery and publication of other valid replies unchanged.
+  if (func == P180_FUNC_READ_INPUT && frame[2] == 0 && frame[3] == 0 && count == P180_INPUT_REG_COUNT)
+    this->health_.status(millis());
 
   const RegSource source = (func == P180_FUNC_READ_INPUT) ? REG_SOURCE_INPUT : REG_SOURCE_HOLDING;
 
