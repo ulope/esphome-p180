@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ble_health.h"
+
 #include "esphome/core/component.h"
 #include "esphome/core/helpers.h"
 #include "esphome/components/ble_client/ble_client.h"
@@ -115,6 +117,7 @@ struct RegisterTextSensor {
 class P180Component : public esphome::ble_client::BLEClientNode, public Component {
  public:
   void setup() override;
+  const BleHealth &ble_health() const { return this->health_; }
   void loop() override;
   void dump_config() override;
   float get_setup_priority() const override { return setup_priority::AFTER_BLUETOOTH; }
@@ -174,6 +177,7 @@ class P180Component : public esphome::ble_client::BLEClientNode, public Componen
   static const char *source_name_(RegSource source);
   static uint16_t crc16_modbus_(const uint8_t *data, uint16_t len);
 
+  BleHealth health_;
   uint32_t polling_interval_{5000};
   uint32_t settings_interval_{60000};
   uint32_t last_poll_{0};

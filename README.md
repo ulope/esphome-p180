@@ -314,6 +314,45 @@ Changing `name:` also changes the hostname — update your DNS/OTA target.
 The last four are for [register discovery](REGISTERS.md) and can be ignored for
 normal use.
 
+### Optional BLE diagnostics
+
+A connected link can stop delivering valid data. To detect this, merge the
+following template entities into the existing sections. Adjust the timeout
+in milliseconds to allow several polling intervals. A disconnect immediately
+clears freshness. Only a CRC-valid, complete input table starting at zero
+refreshes it. Settings replies leave it unchanged.
+
+```yaml
+binary_sensor:
+  - platform: template
+    name: "P180 live data fresh"
+    device_class: connectivity
+    entity_category: diagnostic
+    lambda: return id(p180_main).ble_health().fresh(millis(), 20000);
+
+sensor:
+  - platform: template
+    name: "P180 status age"
+    unit_of_measurement: s
+    entity_category: diagnostic
+    update_interval: 5s
+    lambda: return id(p180_main).ble_health().age_seconds(millis());
+  - platform: template
+    name: "P180 CRC errors"
+    entity_category: diagnostic
+    update_interval: 10s
+    lambda: return id(p180_main).ble_health().crc_errors;
+```
+
+Other fields on `ble_health()` are `incomplete` (partial frames discarded on
+timeout or disconnect), `reconnects` (sessions restored after the first valid
+one), `missed` (consecutive polls superseded before receiving status), and
+`latency_ms` (last poll to next status, including spontaneous pushes).
+Counters live in RAM. Existing sensor values and the polling schedule are
+unchanged. Check freshness before acting on the last known measurements.
+
+Run the standalone test with `c++ -std=c++17 tests/ble_health.cpp -o /tmp/p180-health && /tmp/p180-health`.
+
 ### `sensor:` platform
 
 From the status table (`0x04`):
